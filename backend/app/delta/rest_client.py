@@ -29,18 +29,18 @@ class DeltaRESTClient:
     def authenticated(self) -> bool:
         return bool(self.key and self.secret)
 
-    def _headers(self, method: str, path: str, query: str, body: str) -> dict:
+    def _headers(self, method: str, path: str, query: str, body: str, auth: bool = True) -> dict:
         h = {"Content-Type": "application/json", "User-Agent": "tapesight-python/1.0"}
-        if self.authenticated:
+        if auth and self.authenticated:
             ts = str(int(time.time()))
             h.update({"api-key": self.key, "timestamp": ts, "signature": sign(self.secret, method, ts, path, query, body)})
         return h
 
-    async def request(self, method: str, path: str, params: dict | None = None, body: dict | None = None) -> dict:
+    async def request(self, method: str, path: str, params: dict | None = None, body: dict | None = None, auth: bool = True) -> dict:
         query = ("?" + urlencode(params)) if params else ""
         body_s = json.dumps(body, separators=(",", ":")) if body is not None else ""
         async with httpx.AsyncClient(timeout=self.timeout) as c:
-            r = await c.request(method, self.base + path + query, content=body_s or None, headers=self._headers(method, path, query, body_s))
+            r = await c.request(method, self.base + path + query, content=body_s or None, headers=self._headers(method, path, query, body_s, auth=auth))
         try:
             data = r.json()
         except ValueError:
@@ -49,12 +49,12 @@ class DeltaRESTClient:
             self.last_error = str(data)[:300]
         return {"status": r.status_code, **(data if isinstance(data, dict) else {"result": data})}
 
-    # ------------------------------------------------------------------ public
+    # ------------------------------------------------------------------ public (no API key / no IP check)
     async def products(self) -> dict:
-        return await self.request("GET", "/v2/products")
+        return await self.request("GET", "/v2/products", auth=False)
 
     async def ticker(self, symbol: str) -> dict:
-        return await self.request("GET", f"/v2/tickers/{symbol}")
+        return await self.request("GET", f"/v2/tickers/{symbol}", auth=False)
 
     # ------------------------------------------------------------------ private
     async def positions_margined(self) -> dict:

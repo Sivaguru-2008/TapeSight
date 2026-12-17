@@ -313,6 +313,9 @@ export default function TabSetupWizard({ tick, onReceipt }: { tick: TickPayload 
               Verify Keys & Arm Deadman's Switch
             </button>
             {keyRes && <div className="text-[11.5px] text-slate-700 bg-slate-50 border border-hair rounded-lg p-2">{keyRes}</div>}
+            <p className="text-[11px] text-slate-500 leading-snug pt-1">
+              <strong>Deployment Note:</strong> Live market prices, L2 books &amp; options streams use Delta’s public keyless endpoints from any region. Private authenticated orders on Delta India require whitelisting an Indian static IP on your API key.
+            </p>
           </div>
         </div>
       </div>

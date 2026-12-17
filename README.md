@@ -181,3 +181,7 @@ The repository also includes [Dockerfile](Dockerfile) and [render.yaml](render.y
 - **Render (Free Web Service):** Connect `https://github.com/Sivaguru-2008/TapeSight` in Render → *New Blueprint* (uses `render.yaml`) or *New Web Service (Docker)*. Health check: `/api/health`.
 - **Docker:** `docker build -t tapesight . && docker run -p 8000:8000 tapesight`
 
+### Delta Exchange Deployment Fixes Applied
+- **Keyless Public Data (Works on Any Cloud Region):** All market-data streams and lookups (`wss://socket.india.delta.exchange`, `GET /v2/tickers`, `GET /v2/products`) explicitly omit API keys and signatures (`auth=False`), avoiding Delta IP-whitelist blocks on Railway/cloud hosts.
+- **Static Indian IP for Private Mainnet Keys:** Authenticated orders/balances (`POST /v2/orders`, `GET /v2/wallet/balances`) send HMAC-SHA256 headers and require an Indian static IP whitelist on Delta Mainnet (or Delta Testnet / local Paper Sim without keys).
+

@@ -55,3 +55,8 @@ def test_end_to_end_api_flow():
         assert prev["id"] == 0 and prev["action"] == "PROTECTIVE_PAUSE"
         ds = c.get("/api/delta/status").json()
         assert "authenticated" in ds and "live_log" in ds
+
+        from app.delta.rest_client import DeltaRESTClient
+        rc = DeltaRESTClient("https://api.india.delta.exchange", "key123", "sec123")
+        assert "api-key" not in rc._headers("GET", "/v2/products", "", "", auth=False)
+        assert "api-key" in rc._headers("GET", "/v2/wallet/balances", "", "", auth=True)

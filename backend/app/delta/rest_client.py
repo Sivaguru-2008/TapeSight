@@ -91,3 +91,30 @@ class DeltaRESTClient:
         ack = await self.request("POST", "/v2/heartbeat", body={"heartbeat_id": heartbeat_id, "ttl": ttl_ms})
         self.heartbeat_ok = bool(ack.get("success"))
         return {"create": r, "ack": ack}
+
+    async def heartbeat_ack(self, heartbeat_id: str = "tapesight", ttl_ms: int = 30000) -> dict:
+        ack = await self.request("POST", "/v2/heartbeat", body={"heartbeat_id": heartbeat_id, "ttl": ttl_ms})
+        self.heartbeat_ok = bool(ack.get("success"))
+        return ack
+
+
+async def discover_atm_btc_option(base_url: str, timeout: float = 3.5) -> str | None:
+    """Best-effort lookup of a liquid ATM live BTC call option on Delta public tickers."""
+    try:
+        async with httpx.AsyncClient(timeout=timeout) as c:
+            r = await c.get(f"{base_url.rstrip('/')}/v2/tickers", params={"contract_types": "call_options"})
+        if r.status_code >= 400:
+            return None
+        data = r.json().get("result", []) or []
+        opts = [
+            x for x in data
+            if x.get("underlying_asset_symbol") == "BTC"
+            and (x.get("quotes") or {}).get("best_bid")
+            and (x.get("quotes") or {}).get("best_ask")
+        ]
+        if not opts:
+            return None
+        opts.sort(key=lambda x: abs(float(x.get("strike_price") or 0) - float(x.get("spot_price") or 0)))
+        return opts[0].get("symbol")
+    except Exception:
+        return None

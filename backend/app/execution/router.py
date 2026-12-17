@@ -5,9 +5,9 @@ from __future__ import annotations
 import logging
 import time
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
-from ..config import CONTRACT_VALUE_BTC, CONTRACT_VALUE_ETH, options_fee_bps
+from ..config import CONTRACT_VALUE_BTC, CONTRACT_VALUE_ETH, CONTRACT_VALUE_SOL, options_fee_bps
 from ..microstructure.orderbook import side_sign
 from ..quant.controller import ExecutionController, StrategyProfile, Receipt
 from .ledger import ExecutionLedger
@@ -18,7 +18,11 @@ log = logging.getLogger("tapesight.router")
 
 
 def contract_value(symbol: str) -> float:
-    return CONTRACT_VALUE_ETH if symbol.startswith("ETH") else CONTRACT_VALUE_BTC
+    if symbol.startswith("SOL") or "-SOL-" in symbol:
+        return CONTRACT_VALUE_SOL
+    if symbol.startswith("ETH") or "-ETH-" in symbol:
+        return CONTRACT_VALUE_ETH
+    return CONTRACT_VALUE_BTC
 
 
 @dataclass
@@ -37,6 +41,8 @@ class ExecTask:
     maker_notional: float = 0.0
     timed_out: bool = False
     done: bool = False
+    live_order_id: int | None = None
+    live_product_id: int | None = None
 
 
 class Router:
@@ -56,6 +62,7 @@ class Router:
         self.latencies: list[float] = []
         self.live_log: list[dict] = []
         self._product_ids: dict[str, int] = {}
+        self._contract_values: dict[str, float] = {}
         self._hubs_listened = {id(hub)}
         hub.add_trade_listener(self._listener_for(hub))
 
@@ -80,13 +87,17 @@ class Router:
             self._hubs_listened.add(id(hub))
             hub.add_trade_listener(self._listener_for(hub))
 
+    def _cv(self, symbol: str) -> float:
+        return self._contract_values.get(symbol, contract_value(symbol))
+
     # ------------------------------------------------------------------ fees
     def fees_for(self, symbol: str) -> tuple[float, float]:
         inst = self.hub.get(symbol)
         if inst.state.is_option:
             st = inst.state
-            spot = st.spot_price or self.hub.get("BTCUSD").state.mid or 1.0
-            cv = contract_value(symbol)
+            und_sym = "SOLUSD" if "SOL" in symbol else "ETHUSD" if "ETH" in symbol else "BTCUSD"
+            spot = st.spot_price or self.hub.get(und_sym).state.mid or 1.0
+            cv = self._cv(symbol)
             # bps of underlying notional (Delta option fees: min(notional*f, 3.5% of premium))
             f = options_fee_bps(cv * spot, cv * max(st.mid, 1e-9), india=self.settings.fee_schedule == "india_gst")
             return f, f
@@ -94,10 +105,12 @@ class Router:
 
     def notional(self, symbol: str, qty: float) -> float:
         st = self.hub.get(symbol).state
+        cv = self._cv(symbol)
         if st.is_option:
-            spot = st.spot_price or self.hub.get("BTCUSD").state.mid
-            return qty * contract_value(symbol) * spot
-        return qty * contract_value(symbol) * st.mid
+            und_sym = "SOLUSD" if "SOL" in symbol else "ETHUSD" if "ETH" in symbol else "BTCUSD"
+            spot = st.spot_price or self.hub.get(und_sym).state.mid
+            return qty * cv * spot
+        return qty * cv * st.mid
 
     def _emit(self, kind: str, payload: dict) -> None:
         self.events.append({"type": kind, "data": payload})
@@ -108,10 +121,33 @@ class Router:
             self.store.upsert_receipt(r)
         self._emit("receipt", r)
 
-    # ------------------------------------------------------------------ submit
-    def submit(self, order: Order) -> dict:
+    def _resolve_profile(self, archetype: str, edge_bps_override: float | None = None) -> StrategyProfile:
+        profile = self.profiles.get(archetype) or self.profiles["MEAN_REVERSION"]
+        if edge_bps_override is not None:
+            return replace(profile, mu_edge_bps=float(edge_bps_override))
+        return profile
+
+    def preview(self, order: Order, edge_bps_override: float | None = None) -> dict:
+        """Non-mutating pre-trade evaluation so interactive UI controls update live."""
         inst = self.hub.get(order.symbol)
-        profile = self.profiles.get(order.archetype) or self.profiles["MEAN_REVERSION"]
+        profile = self._resolve_profile(order.archetype, edge_bps_override)
+        order.archetype = profile.name
+        f_m, f_t = self.fees_for(order.symbol)
+        self.controller.f_maker, self.controller.f_taker = f_m, f_t
+        rec: Receipt = self.controller.evaluate_order(order, inst.state, inst.regime.p_shift, inst.aci, inst.fill_model, profile, self.safety, mutate=False)
+        d = rec.to_dict()
+        d["mode"] = self.settings.mode
+        d["source"] = inst.state.source
+        d["notional_usd"] = round(self.notional(order.symbol, order.qty), 2)
+        d["maker_fee_bps"] = round(f_m, 3)
+        d["taker_fee_bps"] = round(f_t, 3)
+        d["exchange_position"] = self.safety.exchange_positions.get(order.symbol, 0.0)
+        return d
+
+    # ------------------------------------------------------------------ submit
+    def submit(self, order: Order, edge_bps_override: float | None = None) -> dict:
+        inst = self.hub.get(order.symbol)
+        profile = self._resolve_profile(order.archetype, edge_bps_override)
         order.archetype = profile.name
         self.controller.f_maker, self.controller.f_taker = self.fees_for(order.symbol)
         rec: Receipt = self.controller.evaluate_order(order, inst.state, inst.regime.p_shift, inst.aci, inst.fill_model, profile, self.safety)
@@ -147,14 +183,14 @@ class Router:
         if r["action"] == "INSTANT_MARKET_FILL":
             self._take(task, order.qty)
             self._finish(task)
-            self._live_send(order, "market_order")
+            self._live_send(order, "market_order", receipt_id=r["id"], task=task)
             return
         if r["action"] == "SMART_MAKER_LIMIT":
             profile = self.profiles[order.archetype]
             tau = 2.0 if order.is_exit else profile.tau_chase_sec
             task.passive = place_passive(st.book, order.side, order.qty, now, tau)
             r["limit_price"] = task.passive.price
-            self._live_send(order, "limit_order", limit_price=task.passive.price, post_only=True)
+            self._live_send(order, "limit_order", limit_price=task.passive.price, post_only=True, receipt_id=r["id"], task=task)
         else:  # AUTO_SLICED_EXECUTION
             task.kind = "SLICE"
             k = 3 if order.qty >= 15 else 2
@@ -205,14 +241,14 @@ class Router:
                 self._learn_fill(t, False)
                 rem = t.passive.remaining
                 self._take(t, rem)
-                self._live_send(t.order, "market_order", qty=int(rem))
+                self._live_send(t.order, "market_order", qty=int(rem), receipt_id=t.receipt["id"], task=t, cancel_first=True)
                 self._finish(t)
         elif t.kind == "SLICE":
             due = [s for s in t.slices_left if s[0] <= now + 1e-9]
             t.slices_left = [s for s in t.slices_left if s[0] > now + 1e-9]
             for _, q in due:
                 self._take(t, q)
-                self._live_send(t.order, "market_order", qty=int(q))
+                self._live_send(t.order, "market_order", qty=int(q), receipt_id=t.receipt["id"], task=t)
             if not t.slices_left:
                 self._finish(t)
 
@@ -266,7 +302,7 @@ class Router:
         r["override_ms"] = time.time() * 1000
         task = ExecTask(r, order, "MAKER", st.mid, st.cost_scale * st.book_walk_bps(order.side, order.qty), st.sim_time)
         self._take(task, order.qty)
-        self._live_send(order, "market_order")
+        self._live_send(order, "market_order", receipt_id=r["id"], task=task)
         self._finish(task)
         return r
 
@@ -280,25 +316,60 @@ class Router:
         return r
 
     # ------------------------------------------------------------------ live delta orders
-    def _live_send(self, order: Order, order_type: str, qty: int | None = None, limit_price: float | None = None, post_only: bool = False) -> None:
+    def _live_send(self, order: Order, order_type: str, qty: int | None = None, limit_price: float | None = None,
+                   post_only: bool = False, receipt_id: int | None = None, task: ExecTask | None = None,
+                   cancel_first: bool = False) -> None:
         if self.settings.mode != "live" or not (self.rest and self.rest.authenticated):
             return
         import asyncio
 
+        send_qty = int(qty if qty is not None else order.qty)
+
         async def go():
             try:
+                if cancel_first and task and task.live_order_id and task.live_product_id:
+                    cres = await self.rest.cancel_order(task.live_order_id, task.live_product_id)
+                    self.live_log.append({
+                        "ts_ms": time.time() * 1000, "receipt_id": receipt_id, "symbol": order.symbol,
+                        "side": order.side, "qty": send_qty, "order_type": "cancel_limit",
+                        "delta_order_id": task.live_order_id, "status_code": cres.get("status"),
+                        "ok": bool(cres.get("success", cres.get("status", 500) < 400)), "response": cres,
+                    })
                 pid = self._product_ids.get(order.symbol)
                 if pid is None:
                     prods = await self.rest.products()
                     for p in prods.get("result", []) or []:
-                        self._product_ids[p.get("symbol")] = p.get("id")
+                        sym = p.get("symbol")
+                        if sym:
+                            self._product_ids[sym] = p.get("id")
+                            try:
+                                if p.get("contract_value") is not None:
+                                    self._contract_values[sym] = float(p["contract_value"])
+                            except (TypeError, ValueError):
+                                pass
                     pid = self._product_ids.get(order.symbol)
-                res = await self.rest.place_order(pid or 0, order.symbol, int(qty if qty is not None else order.qty), order.side, order_type,
+                res = await self.rest.place_order(pid or 0, order.symbol, send_qty, order.side, order_type,
                                                   limit_price=limit_price, time_in_force="gtc", post_only=post_only,
                                                   reduce_only=order.reduce_only, client_order_id=f"ts-{uuid.uuid4().hex[:12]}")
-                self.live_log.append({"order_type": order_type, "response": res})
+                oid = (res.get("result") or {}).get("id") if isinstance(res.get("result"), dict) else None
+                if task and order_type == "limit_order" and oid:
+                    task.live_order_id = int(oid)
+                    task.live_product_id = int(pid or 0)
+                entry = {
+                    "ts_ms": time.time() * 1000, "receipt_id": receipt_id, "symbol": order.symbol,
+                    "side": order.side, "qty": send_qty, "order_type": order_type, "limit_price": limit_price,
+                    "post_only": post_only, "reduce_only": order.reduce_only, "delta_order_id": oid,
+                    "status_code": res.get("status"), "ok": res.get("status", 500) < 400 and bool(res.get("success", True)),
+                    "error": res.get("error"), "response": res,
+                }
+                self.live_log.append(entry)
+                self.live_log = self.live_log[-100:]
             except Exception as e:  # never crash the engine on a REST failure
-                self.live_log.append({"order_type": order_type, "error": str(e)})
+                self.live_log.append({
+                    "ts_ms": time.time() * 1000, "receipt_id": receipt_id, "symbol": order.symbol,
+                    "side": order.side, "qty": send_qty, "order_type": order_type, "ok": False, "error": str(e),
+                })
+                self.live_log = self.live_log[-100:]
 
         try:
             asyncio.get_running_loop().create_task(go())

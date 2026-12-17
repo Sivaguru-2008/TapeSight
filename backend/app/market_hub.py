@@ -28,7 +28,11 @@ class Instrument:
         else:
             self.features = PerpFeatureEngine(self.state)
         self.regime = RegimeDetector()
-        self.aci = ShadowACI(clock=aci_clock)
+        self.aci = ShadowACI(
+            clock=aci_clock,
+            probe_every_sec=2.5 if aci_clock == "time" else 5.0,
+            horizon_sec=5.0 if aci_clock == "time" else 10.0,
+        )
         self.fill_model = FillProbModel()
         self.history: deque[dict] = deque(maxlen=240)
 
@@ -58,7 +62,7 @@ class MarketHub:
                                    "put_options" if symbol.endswith("-P") or symbol.startswith("P-") else "perpetual_futures")
             underlying = None
             if ct in ("call_options", "put_options"):
-                und_sym = "BTCUSD" if "BTC" in symbol else "ETHUSD"
+                und_sym = "SOLUSD" if "SOL" in symbol else "ETHUSD" if "ETH" in symbol else "BTCUSD"
                 underlying = self.get(und_sym, "perpetual_futures")
             inst = Instrument(symbol, ct, underlying, aci_clock=self.aci_clock)
             inst.state.source = self.source
@@ -126,7 +130,16 @@ class MarketHub:
                 inst.state.strike = _f(msg.get("strike_price"), inst.state.strike) or 0.0
                 inst.features.on_ticker(_f(msg.get("mark_price")), _f(quotes.get("mark_iv"), None), msg.get("greeks") or {}, _f(msg.get("spot_price")))
             else:
-                inst.features.on_ticker(_f(msg.get("mark_price")), _f(msg.get("close", msg.get("last_price"))), _f(msg.get("spot_price")), _f(msg.get("oi"), None))
+                inst.features.on_ticker(
+                    _f(msg.get("mark_price")),
+                    _f(msg.get("close", msg.get("last_price"))),
+                    _f(msg.get("spot_price")),
+                    _f(msg.get("oi"), None),
+                    _f(msg.get("funding_rate"), None),
+                    _f(msg.get("turnover_usd"), None),
+                    _f(msg.get("mark_change_24h"), None),
+                    _f(msg.get("oi_value_usd"), None),
+                )
             inst.state.touch()
             return "ticker"
         return None

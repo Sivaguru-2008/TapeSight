@@ -45,6 +45,7 @@ FEED_LAG_LIMIT_MS = 2000.0
 IDEMPOTENCY_COOLDOWN_SEC = 60.0
 CONTRACT_VALUE_BTC = 0.001         # Delta BTCUSD perp: 1 lot = 0.001 BTC
 CONTRACT_VALUE_ETH = 0.01
+CONTRACT_VALUE_SOL = 1.0
 
 
 def options_fee_bps(notional_usd: float, premium_usd: float, india: bool = True) -> float:
@@ -60,7 +61,7 @@ class Settings:
     source: str = field(default_factory=lambda: os.getenv("TAPESIGHT_SOURCE", "auto"))  # auto (live, falls back to replay) | live | replay
     mode: str = field(default_factory=lambda: os.getenv("TAPESIGHT_MODE", "paper"))       # shadow | paper | live
     fee_schedule: str = field(default_factory=lambda: os.getenv("TAPESIGHT_FEES", "india_gst"))
-    symbols: tuple = ("BTCUSD", "ETHUSD")
+    symbols: tuple = ("BTCUSD", "ETHUSD", "SOLUSD")
     api_key: str = field(default_factory=lambda: os.getenv("DELTA_API_KEY", ""))
     api_secret: str = field(default_factory=lambda: os.getenv("DELTA_API_SECRET", ""))
     api_env: str = field(default_factory=lambda: os.getenv("DELTA_API_ENV", "testnet"))

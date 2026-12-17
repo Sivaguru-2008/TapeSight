@@ -131,6 +131,10 @@ class MarketState:
     last_price: float = 0.0
     spot_price: float = 0.0
     oi: float = 0.0
+    funding_rate: float = 0.0
+    turnover_usd: float = 0.0
+    mark_change_24h: float = 0.0
+    oi_value_usd: float = 0.0
     depth_ratio: float = 1.0
     depth_baseline: float = 0.0
     ofi: float = 0.0
@@ -203,6 +207,11 @@ class MarketState:
             "greeks": self.greeks,
             "mark_price": round(self.mark_price, 2),
             "last_price": round(self.last_price, 2),
+            "spot_price": round(self.spot_price, 2),
+            "funding_rate": round(self.funding_rate, 6),
+            "turnover_usd": round(self.turnover_usd, 0),
+            "mark_change_24h": round(self.mark_change_24h, 2),
+            "oi_value_usd": round(self.oi_value_usd, 0),
             "vol_bps_per_sec": round(self.vol_bps_per_sec, 3),
             "age_ms": round(self.age_ms, 1),
             "book": b.top(10) if b.valid else {"bids": [], "asks": []},

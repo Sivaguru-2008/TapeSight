@@ -12,17 +12,17 @@ export const ACTION_LABEL: Record<string, string> = {
 };
 
 export const ACTION_COLOR: Record<string, string> = {
-  SMART_MAKER_LIMIT: "#10B981",
-  AUTO_SLICED_EXECUTION: "#38BDF8",
-  INSTANT_MARKET_FILL: "#F97316",
-  PROTECTIVE_PAUSE: "#F43F5E",
+  SMART_MAKER_LIMIT: "#059669",
+  AUTO_SLICED_EXECUTION: "#0284C7",
+  INSTANT_MARKET_FILL: "#D97706",
+  PROTECTIVE_PAUSE: "#DC2626",
 };
 
 export const ACTION_TINT: Record<string, string> = {
-  SMART_MAKER_LIMIT: "#0D2C2A",
-  AUTO_SLICED_EXECUTION: "#0E2538",
-  INSTANT_MARKET_FILL: "#2A1A0E",
-  PROTECTIVE_PAUSE: "#33131F",
+  SMART_MAKER_LIMIT: "#ECFDF5",
+  AUTO_SLICED_EXECUTION: "#F0F9FF",
+  INSTANT_MARKET_FILL: "#FFFBEB",
+  PROTECTIVE_PAUSE: "#FEF2F2",
 };
 
 export const ARCHETYPE_LABEL: Record<string, string> = {
@@ -49,8 +49,6 @@ export const STATUS_LABEL: Record<string, string> = {
   BLOCKED: "Blocked",
 };
 
-export interface Level { 0: number; 1: number }
-
 export interface MarketSnap {
   symbol: string;
   contract_type: string;
@@ -68,6 +66,11 @@ export interface MarketSnap {
   greeks: Record<string, number>;
   mark_price: number;
   last_price: number;
+  spot_price?: number;
+  funding_rate?: number;
+  turnover_usd?: number;
+  mark_change_24h?: number;
+  oi_value_usd?: number;
   vol_bps_per_sec: number;
   age_ms: number;
   book: { bids: [number, number][]; asks: [number, number][] };
@@ -75,9 +78,35 @@ export interface MarketSnap {
   source: string;
 }
 
-export interface RegimeSnap { p_shift: number; p_shift_instant: number; p_raw: number; s_stress: number; map_run_length: number; x: number[] }
-export interface ACISnap { alpha_t: number; q_conf: number; warmup_progress: number; coverage: number | null; n_probes: number; bound_buy_40: number; bound_sell_40: number }
-export interface HistPoint { tick: number; t: number; mid: number; p_shift: number; aci_bound: number; spread_bps: number; depth_ratio: number; ofi: number }
+export interface RegimeSnap {
+  p_shift: number;
+  p_shift_instant: number;
+  p_raw: number;
+  s_stress: number;
+  map_run_length: number;
+  x: number[];
+}
+
+export interface ACISnap {
+  alpha_t: number;
+  q_conf: number;
+  warmup_progress: number;
+  coverage: number | null;
+  n_probes: number;
+  bound_buy_40: number;
+  bound_sell_40: number;
+}
+
+export interface HistPoint {
+  tick: number;
+  t: number;
+  mid: number;
+  p_shift: number;
+  aci_bound: number;
+  spread_bps: number;
+  depth_ratio: number;
+  ofi: number;
+}
 
 export interface LedgerSummary {
   maker_fees_saved_usd: number;
@@ -99,6 +128,13 @@ export interface LedgerSummary {
   cum_alpha?: { n: number; usd: number; bps: number; standard_bot_cost_usd: number; tapesight_cost_usd: number }[];
 }
 
+export interface DeltaBridgeSnap {
+  authenticated: boolean;
+  env: string;
+  heartbeat_ok: boolean | null;
+  live_orders: number;
+}
+
 export interface TickPayload {
   market: MarketSnap;
   regime: RegimeSnap;
@@ -109,11 +145,16 @@ export interface TickPayload {
   source: string;
   mode: string;
   active_symbol: string;
+  available_symbols?: string[];
+  live_option_symbol?: string | null;
   active_archetype: string;
   edge_bps: number;
   p99_latency_ms: number;
   decisions: number;
   fill_model_brier: number | null;
+  held_count?: number;
+  exchange_positions?: Record<string, number>;
+  delta_bridge?: DeltaBridgeSnap;
   ledger: LedgerSummary;
   server_time: number;
 }
@@ -147,9 +188,17 @@ export interface Receipt {
   status: string;
   created_ms: number;
   mode?: string;
+  source?: string;
   limit_price?: number;
   slices?: number[];
   fill?: { avg_price: number; maker_qty: number; taker_qty: number; fee_bps: number; timed_out: boolean };
+}
+
+export interface PreviewReceipt extends Receipt {
+  notional_usd: number;
+  maker_fee_bps: number;
+  taker_fee_bps: number;
+  exchange_position: number;
 }
 
 export interface LedgerEntry {
@@ -227,5 +276,42 @@ export interface BenchmarkResult {
   beats_b3: boolean;
 }
 
+export interface LiveOrderLogEntry {
+  ts_ms: number;
+  receipt_id?: number | null;
+  symbol?: string;
+  side?: string;
+  qty?: number;
+  order_type: string;
+  limit_price?: number | null;
+  post_only?: boolean;
+  reduce_only?: boolean;
+  delta_order_id?: number | null;
+  status_code?: number;
+  ok?: boolean;
+  error?: unknown;
+  response?: Record<string, unknown>;
+}
+
+export interface DeltaStatusResponse {
+  authenticated: boolean;
+  env: string;
+  heartbeat_ok: boolean | null;
+  live_log: LiveOrderLogEntry[];
+  exchange_positions: Record<string, number>;
+  wallet?: Array<Record<string, unknown>>;
+  positions?: Array<Record<string, unknown>>;
+  refresh_error?: string;
+}
+
 export const fmt = (v: number | null | undefined, d = 2) => (v === null || v === undefined || Number.isNaN(v) ? "—" : v.toFixed(d));
 export const usd = (v: number | null | undefined, d = 2) => (v === null || v === undefined ? "—" : `${v < 0 ? "-" : ""}$${Math.abs(v).toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d })}`);
+export const compactUsd = (v: number | null | undefined) => {
+  if (v === null || v === undefined || Number.isNaN(v)) return "—";
+  const sign = v < 0 ? "-" : "";
+  const a = Math.abs(v);
+  if (a >= 1e9) return `${sign}$${(a / 1e9).toFixed(2)}B`;
+  if (a >= 1e6) return `${sign}$${(a / 1e6).toFixed(2)}M`;
+  if (a >= 1e3) return `${sign}$${(a / 1e3).toFixed(1)}K`;
+  return `${sign}$${a.toFixed(0)}`;
+};

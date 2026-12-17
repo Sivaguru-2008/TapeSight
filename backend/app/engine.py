@@ -33,8 +33,17 @@ class TapeSightEngine:
         self.router = Router(self.hub, self.profiles, self.settings, self.store, self.rest)
         self.replay_hub = self.hub
         self.live_hub: MarketHub | None = None
+        self.live_option_symbol: str | None = None
         self.source_status = "OFFLINE REPLAY"
         self.live = False
+
+    def available_symbols(self) -> list[str]:
+        if self.live:
+            syms = list(self.settings.symbols)
+            if self.live_option_symbol and self.live_option_symbol not in syms:
+                syms.append(self.live_option_symbol)
+            return syms
+        return ["BTCUSD", self.replay.option_symbol]
 
     # ---------------------------------------------------------------- live wiring
     def use_live(self) -> None:
@@ -54,6 +63,8 @@ class TapeSightEngine:
         self.live = False
         self.hub = self.replay_hub
         self.router.switch_hub(self.hub)
+        if self.active_symbol not in (self.replay.symbol, self.replay.option_symbol):
+            self.active_symbol = self.replay.symbol
         self.source_status = "OFFLINE REPLAY"
 
     def on_live_message(self, msg: dict) -> None:
@@ -79,11 +90,17 @@ class TapeSightEngine:
             self.replay_step(wall_now=float("inf"))
 
     # ---------------------------------------------------------------- orders
-    def submit(self, **kw) -> dict:
+    def preview(self, edge_bps: float | None = None, **kw) -> dict:
         kw.setdefault("archetype", self.active_archetype)
         kw.setdefault("symbol", self.active_symbol)
         o = Order(**kw)
-        return self.router.submit(o)
+        return self.router.preview(o, edge_bps_override=edge_bps)
+
+    def submit(self, edge_bps: float | None = None, **kw) -> dict:
+        kw.setdefault("archetype", self.active_archetype)
+        kw.setdefault("symbol", self.active_symbol)
+        o = Order(**kw)
+        return self.router.submit(o, edge_bps_override=edge_bps)
 
     def p99_latency_ms(self) -> float:
         lat = sorted(self.router.latencies)

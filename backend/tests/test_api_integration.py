@@ -50,3 +50,8 @@ def test_end_to_end_api_flow():
         wh = c.post("/api/webhook", json={"webhook_id": "tv-1", "symbol": "BTCUSD", "side": "SELL", "qty": 5, "intent": "exit"}).json()
         assert wh["is_exit"] and wh["action"] != "PROTECTIVE_PAUSE"
         assert len(c.get("/api/receipts").json()) >= 8
+
+        prev = c.post("/api/evaluate_preview", json={"symbol": "BTCUSD", "side": "buy", "qty": 40, "intent": "ENTRY", "edge_bps": 2.0}).json()
+        assert prev["id"] == 0 and prev["action"] == "PROTECTIVE_PAUSE"
+        ds = c.get("/api/delta/status").json()
+        assert "authenticated" in ds and "live_log" in ds

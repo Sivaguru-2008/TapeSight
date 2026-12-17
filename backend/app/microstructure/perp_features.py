@@ -120,7 +120,9 @@ class PerpFeatureEngine:
         if price:
             self.state.last_price = price
 
-    def on_ticker(self, mark: float | None = None, last: float | None = None, spot: float | None = None, oi: float | None = None) -> None:
+    def on_ticker(self, mark: float | None = None, last: float | None = None, spot: float | None = None, oi: float | None = None,
+                  funding_rate: float | None = None, turnover_usd: float | None = None, mark_change_24h: float | None = None,
+                  oi_value_usd: float | None = None) -> None:
         st = self.state
         if mark:
             st.mark_price = mark
@@ -130,4 +132,12 @@ class PerpFeatureEngine:
             st.spot_price = spot
         if oi is not None:
             st.oi = oi
+        if funding_rate is not None:
+            st.funding_rate = funding_rate
+        if turnover_usd is not None:
+            st.turnover_usd = turnover_usd
+        if mark_change_24h is not None:
+            st.mark_change_24h = mark_change_24h
+        if oi_value_usd is not None:
+            st.oi_value_usd = oi_value_usd
         st.basis_bps = mark_last_basis_bps(st.mark_price, st.last_price)

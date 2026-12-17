@@ -95,9 +95,9 @@ class ExecutionController:
         self.f_taker = f_taker
 
     def _receipt(self, chosen, order, state, regime_p, profile, t0, reason, utilities=None, guard=None,
-                 c_conf=0.0, c_book=0.0, p_fill=None, slice_saving=None) -> Receipt:
+                 c_conf=0.0, c_book=0.0, p_fill=None, slice_saving=None, mutate=True) -> Receipt:
         return Receipt(
-            id=next(_receipt_ids),
+            id=next(_receipt_ids) if mutate else 0,
             action=chosen,
             action_label=ACTION_LABELS[chosen],
             reason=reason,
@@ -125,13 +125,14 @@ class ExecutionController:
             tick=state.tick,
         )
 
-    def evaluate_order(self, order, state: MarketState, regime_p_shift: float, aci, fill_model, profile: StrategyProfile, safety) -> Receipt:
+    def evaluate_order(self, order, state: MarketState, regime_p_shift: float, aci, fill_model, profile: StrategyProfile, safety, mutate: bool = True) -> Receipt:
         t0 = time.perf_counter()
         f_maker, f_taker = self.f_maker, self.f_taker
-        R = lambda chosen, reason, **kw: self._receipt(chosen, order, state, regime_p_shift, profile, t0, reason, **kw)
+        R = lambda chosen, reason, **kw: self._receipt(chosen, order, state, regime_p_shift, profile, t0, reason, mutate=mutate, **kw)
 
         # 1. HARD OPERATIONAL INVARIANTS
-        if safety.is_duplicate_webhook(order):
+        dup = safety.is_duplicate_webhook(order) if mutate else safety.peek_duplicate_webhook(order)
+        if dup:
             if order.is_exit:
                 # Exit-safety: a duplicated exit is *suppressed*, never vetoed into an unprotected state;
                 # the first copy of the exit already executes.

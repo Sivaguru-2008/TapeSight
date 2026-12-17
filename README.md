@@ -1,111 +1,168 @@
-# TapeSight — Giving Blind Automated Bots Real-Time Order-Book Sight
+# TapeSight — Smart Execution & Market-Regime Controller for Delta Exchange
 
-**Strategy-Aware Smart Execution & Market-Regime Controller** for Delta Exchange AlgoHub
-(Trading Bot / TradingView webhooks + APIs). Delta Exchange × Techfest IIT Bombay Algo Trading Innovation Challenge, Round 2.
+**TapeSight** sits between your automated trading bot (TradingView webhooks or Python scripts) and **Delta Exchange**.  
+It never generates trade signals—instead, it reads the live Level-2 order book in real time and decides **how** each order should execute (or when a risky entry should be paused) in **under 1 ms on CPU** (`p99 ≈ 0.3 ms`).
 
-TapeSight sits between a trader's bot and Delta Exchange. It never generates signals. It decides **how** each incoming
-order is executed. Each decision takes well under 1 ms on CPU (p99 ≈ 0.3 ms measured, against a 15 ms budget) and has
-four possible outcomes:
+---
 
-| Action | When |
-|---|---|
-| **Smart Maker Limit** | Routine trades: `post_only` at touch, chase timeout → market fallback (saves 3.54 bps fee + half-spread) |
-| **Auto-Sliced Orders** | Large orders in thin books (avoid walking L2 levels) |
-| **Instant Market Fill** | Fast-decaying breakouts and **all exits** |
-| **Protective Pause (Veto)** | Blocks **new entries only** during toxic cascades, duplicate webhooks or position desync. Each pause produces a Pre-Trade Receipt with a 1-click **Human Override** |
+## Quick Start (After Downloading / Cloning)
 
-Under the hood:
-- **β-BOCPD**: Knoblauch–Jewson–Damoulas β-divergence robust changepoint detection over [spread, |OFI|, depth].
-- **Shadow-Probe ACI**: Gibbs–Candès adaptive conformal slippage bound, using virtual 25-lot buy/sell probes.
-- **Online fill-probability model**, then an **expected-net-utility controller** with a hard **Exit-Safety Rule**.
+**Prerequisites:** Python 3.11+ and Node.js 18+.  
+**No Delta API key is required** to run live order-book sight, simulations, benchmarks, or Paper trading (`TAPESIGHT_SOURCE=auto` connects automatically to Delta Exchange's public WebSocket and falls back to the built-in Replay Engine if offline).
 
-## Quick start (2 terminals)
+### Option A — Single-Server Run (Recommended)
+`frontend/dist/` is included pre-built in this repository, so you can start the backend directly (or rebuild the frontend first with `npm install && npm run build`):
+```bash
+# Optional: rebuild frontend bundle
+cd frontend
+npm install
+npm run build
 
-```powershell
-# Terminal 1 — backend (Python 3.11+)
+# Install backend dependencies and start the app
+cd ../backend
+pip install -r requirements.txt
+uvicorn app.main:app --host 0.0.0.0 --port 8000
+```
+Open **http://localhost:8000** in your browser.
+
+### Option B — Development Mode (2 Terminals, Hot Reload)
+```bash
+# Terminal 1 — Backend API & WebSocket (:8000)
 cd backend
 pip install -r requirements.txt
 uvicorn app.main:app --reload --port 8000
-```
 
-```powershell
-# Terminal 2 — frontend (Node 18+)
+# Terminal 2 — Vite React UI (:5173)
 cd frontend
 npm install
 npm run dev
 ```
-
 Open **http://localhost:5173**.
 
-- By default (`TAPESIGHT_SOURCE=auto`) the backend streams the **live Delta India public WebSocket** (`l2_orderbook`, `v2/ticker`, `all_trades`). No API key is needed.
-- If the network is down, it falls back automatically to the built-in deterministic **OFFLINE REPLAY** engine, and the header badge shows which source is active.
-- Clicking any Judge scenario or trigger switches to the replay tape.
+*(Optional)* Copy `.env.example` to `.env` to change Delta region (`india` / `global`), fee schedule (`india_gst` / `global`), default execution mode (`shadow` / `paper` / `live`), or Delta API keys.
 
-Copy `.env.example` to `.env` to change region, fees, mode or to add Delta Testnet keys.
+---
 
-## Verification
+## Complete Feature Walkthrough (Tab by Tab)
 
-```powershell
-cd backend; python -m pytest tests -q        # 11 tests incl. all 6 backend gates
-```
+Click **`Guide`** in the top-right corner of the app at any time for an interactive in-app cheat sheet.
 
-```powershell
-cd frontend; npm run build                   # tsc + vite, zero TypeScript errors
-```
+### Top Bar Controls (Always Available)
+- **Contract Selector (`BTCUSD`, `ETHUSD`, `SOLUSD`, Live BTC Option `C-BTC-...`):** Switches the live Delta WebSocket view between perpetual futures and an auto-discovered live ATM BTC call option (or `BTC-95000-C` in Replay mode).
+- **Execution Mode (`Shadow` | `Paper` | `Live API`):**
+  - **Shadow:** Computes AI decisions and Pre-Trade Receipts without simulating or sending orders.
+  - **Paper:** Runs fills through a conservative L2 queue-depletion simulator (joins back of visible queue; fills only when opposing trades consume the queue or cross the limit price).
+  - **Live API:** Transmits HMAC-SHA256 signed orders via Delta REST (`POST /v2/orders`) once API keys are verified in **Setup & API**.
+- **Feed Toggle (`Live Delta WS` / `Replay Tape`):** Click to switch between real-time Delta Exchange market data and the deterministic multi-regime Replay Engine.
 
-| Gate | Test |
+---
+
+### Tab 1 · Live Execution (Main Cockpit)
+
+1. **Top 3-Step Journey Bar:** Shows at a glance: `(1) Bot Signal` → `(2) What TapeSight Detects` → `(3) Decision Taken` with plain-English reasoning.
+2. **Simulate Bot Order Ticket (Left):**
+   - Change **Contract**, **Buy / Sell**, **Entry / Exit**, **Strategy Profile** (`Mean-Reversion`, `Swing Trend`, `Breakout Momentum`, `Options Income`), **Order Size** (`1–400` lots), and **Expected Profit** (`2–65 bps`).
+   - **Live Pre-Flight Preview:** As you move any slider, TapeSight calls `POST /api/evaluate_preview` and shows what it *would* decide (`Smart Maker Limit`, `Auto-Sliced Orders`, `Instant Market Fill`, or `Protective Pause`) before you click **Send**.
+   - **Advanced Guard Tests:** Expand to inject a reused `webhook_id` (tests Idempotency Guard) or mismatched `bot_position` (tests Position-Sync Guard).
+3. **Delta Order Book (Bottom-Left):** Live top-7 bids and asks with depth bars, bid/ask balance bar, and live spread in bps.
+4. **Market Health & AI Charts (Center):**
+   - **4 Market Tiles:** `Mid Price`, `Bid–Ask Spread`, `Order Flow (OFI)` (or `Implied Vol` for options), and `Book Depth` vs baseline.
+   - **Crash & Regime-Break Probability (`β-BOCPD`):** Plots changepoint probability (`0–100%`) against the `72%` veto threshold.
+   - **Expected Slippage vs Strategy Profit (`Shadow-Probe ACI`):** Plots the 90% conformal slippage upper bound against your strategy's green **Strategy Edge** line. When slippage exceeds edge, new entries are paused.
+5. **Test Market Scenarios & Judge Triggers (Bottom-Center):**
+   - **5 Replay Scenarios:** `Calm`, `Thin Book`, `Flash Crash`, `Breakout`, `Options Spike`.
+   - **6 One-Click Triggers:**
+     - `Routine Entry (Buy 40)` → routes passively via **Smart Maker Limit**.
+     - `Crash + Toxic Entry` → injects a 20 s flash crash and holds the risky entry with **Protective Pause (Veto)**.
+     - `Breakout Urgent Entry` → routes immediately via **Instant Market Fill** (fast-decaying alpha).
+     - `Crash Stop-Loss Exit` → proves the **Exit-Safety Rule** (exits are never paused).
+     - `Duplicate Webhook` → second copy of the same `webhook_id` is blocked by the **Idempotency Guard**.
+     - `Stale Feed (2.5s)` → pauses entries when feed age exceeds `2000 ms` (**Feed-Lag Guard**).
+   - **Execution Cost Comparison:** Live split bar comparing `Standard Blind Bot (Always Taker)` vs `TapeSight Smart Routing`.
+6. **Decision Receipts (Right):**
+   - Every evaluated order produces a receipt showing the decision, plain-English explanation, crash risk, slippage vs edge, net-utility score bars for each action, and fill price/fee.
+   - Held vetoes show **Keep Paused** and **Human Override** buttons (1-click immediate override).
+
+---
+
+### Tab 2 · Savings Ledger
+Tracks TapeSight's realized execution savings across **4 Pillars**:
+1. **Maker Fees Saved:** Difference between taker fee baseline (`5.90 bps` India / `5.00 bps` Global) and realized blended fee (`2.36 bps` maker).
+2. **Spread & Impact Saved:** Arrival L2 book-walk cost minus realized fill slippage.
+3. **Net Veto Impact:** Horizon audit (+120 ticks after each pause) tracking `avoided losses − missed winners`.
+4. **Glitches Blocked:** Notional volume prevented by Duplicate Webhook and Position-Sync guards.
+
+Includes a cumulative USD alpha chart, routing distribution breakdown, filterable audit table, **Export CSV**, and **Reset Session**.
+
+---
+
+### Tab 3 · Benchmark (5-Way Walk-Forward Proof)
+Runs 120 chronological trades across `Calm`, `Thin Book`, `Flash Crash`, and `Breakout` segments comparing 5 systems on identical signals and L2 ticks:
+- **B0:** Standard Blind Market Bot (`100%` taker)
+- **B1:** Static Spread Cap (veto if spread > `15 bps`)
+- **B2:** Naive Always-Limit (`15 s` post-only with market fallback)
+- **B3:** Binary Veto-Only (veto if `p_shift > 0.70`)
+- **TapeSight:** 4-action strategy-aware utility controller + Exit-Safety Rule
+
+Click **Run Selected Suite** (`15m Mean-Reversion` or `5m Momentum Breakout`) or **Run Both Suites** to see equity curves, fee/slippage drag, ACI empirical coverage (~90% target), 100% exit completion, regime heatmap, and the **Profitability Gate** verdict.
+
+---
+
+### Tab 4 · Delta Impact
+Shows why TapeSight benefits **Delta Exchange**:
+- Higher algo-trader retention (surviving crashes instead of blowing up)
+- Deeper passive maker liquidity (`post_only` quotes at the touch)
+- Preserved breakout volume (avoids Binary Veto's abstention paradox)
+- Zero exchange infrastructure required
+
+Includes an interactive **Delta Exchange Scale Simulator** calibrated to the live benchmark results.
+
+---
+
+### Tab 5 · Setup & API
+1. **Connect TradingView or Bot Webhook:** Copy the `POST /api/webhook` URL and TradingView Pine/JSON alert template, or click **Send Test Webhook** directly.
+2. **Strategy Risk Profiles:** Tune `Expected Strategy Edge`, `Max Maker Chase Timeout`, `Alpha Decay λ`, `Crash Veto Threshold`, `Cascade Veto`, and `Fail-Open / Fail-Closed` per strategy.
+3. **Execution Mode & Delta API Keys:** Switch fee schedules (`India 2.36/5.90 bps` vs `Global 2.00/5.00 bps`), enter Delta Testnet or Mainnet keys (`kept in memory only`), click **Verify Keys & Arm Deadman's Switch**, and inspect live REST order responses (`POST /v2/orders`, `DELETE /v2/orders`) in the **Delta Exchange Live REST Order Bridge** table.
+
+---
+
+## Key API Endpoints
+
+| Method & Path | Purpose |
 |---|---|
-| 1. 0 exit vetoes in 200 random extreme states | `test_safety_invariants.py::test_zero_exit_vetoes` |
-| 2. Idempotency + 2.5 s stale-feed fail-open/closed | `test_safety_invariants.py::test_idempotency_and_stale_failsafe` |
-| 3. 12σ spike → p_shift < 0.55; 6-tick crash → > 0.75 | `test_quant_math.py::test_beta_bocpd_outlier_robustness` |
-| 4. ACI coverage in [83 %, 97 %] over 300 non-stationary probes | `test_quant_math.py::test_shadow_aci_coverage` |
-| 5. p99 `evaluate_order` < 15 ms over 500 calls | `test_benchmark_and_latency.py::test_decision_latency_under_15ms` |
-| 6. Beats B0 (PnL & Sharpe) on Mean-Rev, beats B3 on Breakout | `test_benchmark_and_latency.py::test_5way_benchmark_profitability_gate` |
-| 7. Clean frontend build | `npm run build` |
-| + Full API flow (triggers, override, ledger, WS) | `test_api_integration.py` |
+| `GET /api/state` | Full current snapshot, history buffer, and recent receipts |
+| `GET /api/config` · `PUT /api/config` | Read/update mode, fee schedule, active symbol, archetype, data source, and profile sliders |
+| `POST /api/evaluate_preview` | Non-mutating AI pre-flight preview for interactive UIs or dry runs |
+| `POST /api/webhook` | Submit a bot / TradingView order through safety guards + AI router |
+| `POST /api/receipts/{id}/override` · `/keep` | Human-in-the-loop override or confirm pause on held vetoes |
+| `GET /api/ledger` · `POST /api/ledger/reset` | 4-pillar savings ledger summary, entries, and reset |
+| `POST /api/benchmark/run` · `GET /api/benchmark/{suite}` | Run or retrieve 5-way walk-forward benchmark |
+| `POST /api/delta/test` · `GET /api/delta/status` | Verify Delta API keys, arm Deadman's Switch, inspect wallet/positions & REST order log |
+| `WS /ws/live` | Real-time 8 Hz market, regime, ACI, receipt, and ledger stream |
 
-Current benchmark output (deterministic seed, 120 trades × 40 lots, India fees). Every value is computed from the L2 replay; none are hard-coded:
+---
 
-| Suite | B0 Standard | B1 Spread Cap | B2 Always-Limit | B3 Binary Veto | **TapeSight** |
-|---|---:|---:|---:|---:|---:|
-| Mean-Reversion net bps / Sharpe | −2592 / −5.42 | −1359 / −3.86 | −205 / −0.47 | 271 / 2.32 | **417 / 2.38** |
-| Momentum Breakout net bps / Sharpe | 1833 / 4.56 | 885 / 2.81 | 141 / 1.18 | 558 / 3.87 | **2198 / 6.38** |
-
-In both suites TapeSight completes 100 % of exits, and empirical ACI coverage is ≈ 89.8 % against a 90 % target.
-
-There is one honest weak spot: in *calm* Mean-Reversion segments, the naive always-limit bot (B2) earns more than TapeSight. B2 posts passively in every regime and so wins in calm markets, but it loses heavily in crashes and breakouts.
-
-## 90-second judge demo script
-
-1. **(0–10 s) Live sight.** Show the header badge `LIVE DELTA WS`: the real Delta L2 book, `age_ms`, and p99 latency of about 0.3 ms. *"Every number here is computed from the tape: no LLM, no GPU."*
-2. **(10–25 s) Routine Entry.** Click **Routine Entry (Buy 40)**. TapeSight switches to the replay tape in Calm. The receipt shows **Smart Maker Limit** with about 95 % fill odds. The split view starts accumulating *Standard Bot vs TapeSight* cost.
-3. **(25–45 s) Crash + Toxic Entry.** A 20 s Sunday flash crash is injected. The β-BOCPD chart spikes above 90 % and depth drops about 65 %. A Mean-Rev **Buy 40** gets **PROTECTIVE PAUSE (ENTRY)** with **Keep Paused ✓ / Human Override**. Click **Human Override**: it executes and the badge flips to `OVERRIDDEN BY TRADER`.
-4. **(45–55 s) Crash Stop-Loss Exit.** The **Sell 40 reduce-only** goes out immediately. The receipt reads "EXIT-SAFETY RULE: never paused".
-5. **(55–65 s) Breakout Urgent Entry.** Under the Breakout profile, **Instant Market Fill** is chosen. *"We don't block winning breakouts: no abstention paradox."*
-6. **(65–75 s) Duplicate Webhook + Stale Feed.** The second identical `webhook_id` is blocked by the Idempotency Guard. Freezing the feed for 2.5 s produces the Fail-Closed pause (`age_ms > 2000`).
-7. **(75–90 s) Proof.** On the **5-Way Benchmark** tab, click Run. Show the equity curves, the fee-drag bars, ACI coverage, 100 % exit completion, and the green **PROFITABILITY-FIRST GATE: PASSED**. Then open the **Savings Ledger** tab for the 4 pillars and the trade-by-trade audit (chase timeouts are highlighted in rose).
-
-## Architecture
+## Project Structure & Verification Tests
 
 ```
-TradingView / Python bot ──POST /api/webhook──► SafetyGuards (idempotency · position sync · 2 s feed lag)
-Delta public WS (live) ─┐                                  │
-ReplayEngine (offline) ─┴► MarketHub ─► L2Book · OFI · VPIN · basis · options(IV, Greeks, underlying OFI)
-                                         │
-                          β-BOCPD p_shift ┤ Shadow-Probe ACI bound ┤ fill-prob model
-                                         ▼
-                         ExecutionController (4-action net utility + Exit-Safety Rule)  → Receipt (SQLite)
-                                         ▼
-          Router: Maker chaser / Slicer / Market / Hold queue + Human Override  → paper sim | signed Delta REST
-                                         ▼
-                         4-Pillar Savings Ledger + Horizon Veto Auditor  → /ws/live → React terminal
+backend/
+  app/
+    main.py              # FastAPI app, REST endpoints, /ws/live hub, static UI serving
+    engine.py            # Wires live WS / ReplayEngine, MarketHub, and Router
+    market_hub.py        # Unified Delta schema parser (l2_orderbook, v2/ticker, all_trades)
+    delta/               # DeltaRESTClient, DeltaWSClient, multi-regime ReplayEngine
+    microstructure/      # L2Book, OFI, VPIN, Mark-Last basis, Options Greeks & IV features
+    quant/               # BetaBOCPD, ShadowACI, FillProbModel, ExecutionController
+    execution/           # SafetyGuards, paper queue simulator, Router, 4-pillar ExecutionLedger
+    benchmark/runner.py  # Deterministic 5-way walk-forward benchmark
+  tests/                 # 11 pytest verification gates
+frontend/
+  src/
+    components/          # Clean React + Tailwind + Recharts UI across 5 tabs + Feature Guide
 ```
 
-## Modelling notes (assumptions to know)
-
-- **Fees.** Delta India perps incl. 18 % GST: 2.36 / 5.90 bps. Options: `min(notional × 0.02 % × 1.18, 3.5 % × premium)`. Option costs are converted from premium-bps into bps of underlying notional, the unit Delta charges option fees in.
-- **Paper fills.** The paper fill simulator joins the back of the visible queue. A resting order fills only after opposing prints exhaust the queue ahead of it, or the market trades through or crosses its price.
-- **Regime-break latch.** The β-BOCPD regime-break score has a stress latch. A detected break is held while the stress vector stays elevated, so a crash is not "forgotten" once the new run length grows past 6 ticks. The latch releases quickly when stress normalises.
-- **Option probes.** Option shadow probes measure *delta-hedged* adverse drift.
-- **Benchmark alpha path.** In the benchmark, signal alpha follows each archetype's exp(−λt) decay, and the holding period is time-compressed to 20 s.
-- **Live API mode.** Signed `POST /v2/orders` (plus Deadman's Switch heartbeat) are sent only when mode is `live` and keys were verified via the Setup tab. Keys are held in memory only.
+Run the full verification suite:
+```bash
+cd backend && python -m pytest tests -v    # 11 tests covering safety invariants, math, latency & benchmarks
+cd frontend && npm run build              # TypeScript check + Vite production bundle
+```

@@ -16,6 +16,7 @@ class WebhookOrder(BaseModel):
     reduce_only: bool = False
     archetype: Optional[str] = None
     bot_position: Optional[float] = None
+    edge_bps: Optional[float] = Field(None, ge=0.0, le=500.0)
 
     @field_validator("side", mode="before")
     @classmethod

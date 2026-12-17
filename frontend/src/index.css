@@ -2,12 +2,48 @@
 @tailwind components;
 @tailwind utilities;
 
-html, body, #root { height: 100%; }
-body { background: #0A0F1C; color: #E2E8F0; font-family: Inter, "Segoe UI", system-ui, sans-serif; }
-.num { font-family: "JetBrains Mono", Consolas, ui-monospace, monospace; font-variant-numeric: tabular-nums; }
-.card { background: #121A2D; border: 1px solid #273552; border-radius: 10px; }
-.pill { background: #19243D; border: 1px solid #273552; border-radius: 999px; }
-.label { font-size: 10px; letter-spacing: .12em; text-transform: uppercase; color: #7C8BA8; }
-::-webkit-scrollbar { width: 8px; height: 8px; }
-::-webkit-scrollbar-thumb { background: #273552; border-radius: 8px; }
-input[type=range] { accent-color: #F97316; }
+html, body, #root {
+  min-height: 100%;
+}
+
+body {
+  background: #F4F6F9;
+  color: #0F172A;
+  font-family: Inter, "Segoe UI", system-ui, sans-serif;
+}
+
+.num {
+  font-family: "JetBrains Mono", Consolas, ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.card {
+  background: #FFFFFF;
+  border: 1px solid #E2E8F0;
+  border-radius: 10px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.pill {
+  background: #F1F5F9;
+  border: 1px solid #E2E8F0;
+  border-radius: 999px;
+}
+
+.label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #64748B;
+}
+
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 999px; }
+::-webkit-scrollbar-thumb:hover { background: #94A3B8; }
+
+input[type=range] {
+  accent-color: #1D4ED8;
+  cursor: pointer;
+}

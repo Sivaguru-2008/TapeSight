@@ -35,6 +35,13 @@ class SafetyGuards:
         self.exchange_positions: dict[str, float] = {}
         self.feed_lag_limit_ms = FEED_LAG_LIMIT_MS
 
+    def peek_duplicate_webhook(self, order: Order) -> bool:
+        if not order.webhook_id:
+            return False
+        now = self.clock()
+        t = self._seen.get(order.webhook_id)
+        return t is not None and (now - t) < self.cooldown
+
     def is_duplicate_webhook(self, order: Order) -> bool:
         if not order.webhook_id:
             return False

@@ -9,7 +9,7 @@ from dataclasses import dataclass, field, replace
 
 from ..config import CONTRACT_VALUE_BTC, CONTRACT_VALUE_ETH, CONTRACT_VALUE_SOL, options_fee_bps
 from ..microstructure.orderbook import side_sign
-from ..quant.controller import ExecutionController, StrategyProfile, Receipt
+from ..quant.controller import ExecutionController, StrategyProfile, Receipt, sync_receipt_counter
 from .ledger import ExecutionLedger
 from .paper_sim import PassiveOrder, market_fill, place_passive
 from .safety_guards import Order, SafetyGuards
@@ -65,6 +65,20 @@ class Router:
         self._contract_values: dict[str, float] = {}
         self._hubs_listened = {id(hub)}
         hub.add_trade_listener(self._listener_for(hub))
+        if self.store:
+            sync_receipt_counter(self.store.max_receipt_id() + 1)
+            for rec in self.store.receipts(60):
+                if rec.get("status") in ("HELD", "KEPT_PAUSED"):
+                    self.receipts[rec["id"]] = rec
+                    self.orders[rec["id"]] = Order(
+                        symbol=rec["symbol"],
+                        side=rec["side"],
+                        qty=int(rec["qty"]),
+                        intent="EXIT" if rec.get("is_exit") else "ENTRY",
+                        reduce_only=bool(rec.get("is_exit")),
+                        webhook_id=rec.get("webhook_id"),
+                        archetype=rec.get("archetype", "MEAN_REVERSION"),
+                    )
 
     def _listener_for(self, hub):
         return lambda *a: self._on_trade(*a) if hub is self.hub else None

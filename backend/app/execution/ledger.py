@@ -77,7 +77,8 @@ class ExecutionLedger:
                          fee_bps: float, maker_qty: float, notional_usd: float, timed_out: bool, overridden: bool = False,
                          scale: float = 1.0) -> dict:
         s = 1 if receipt["side"] == "buy" else -1
-        slip_bps = scale * s * (avg_price - arrival_mid) / arrival_mid * 1e4   # adverse positive, bps of notional
+        denom = max(arrival_mid, 1e-9)
+        slip_bps = scale * s * (avg_price - arrival_mid) / denom * 1e4   # adverse positive, bps of notional
         fee_saved_bps = self.f_taker - fee_bps
         impact_saved_bps = arrival_c_book_bps - slip_bps
         baseline_cost_bps = self.f_taker + arrival_c_book_bps
@@ -126,7 +127,7 @@ class ExecutionLedger:
                 keep.append(v)
                 continue
             s = 1 if v.side == "buy" else -1
-            gross = v.scale * s * (mid - v.arrival_mid) / v.arrival_mid * 1e4
+            gross = v.scale * s * (mid - v.arrival_mid) / max(v.arrival_mid, 1e-9) * 1e4
             hyp = gross - v.baseline_cost_bps - v.exit_cost_bps
             usd = hyp * 1e-4 * v.notional_usd
             if hyp < 0:

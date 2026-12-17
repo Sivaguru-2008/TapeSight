@@ -50,6 +50,11 @@ class Store:
             rows = self.conn.execute("SELECT body FROM ledger ORDER BY id ASC LIMIT ?", (limit,)).fetchall()
         return [json.loads(r[0]) for r in rows]
 
+    def max_receipt_id(self) -> int:
+        with self._lock:
+            row = self.conn.execute("SELECT COALESCE(MAX(id), 0) FROM receipts").fetchone()
+        return int(row[0] or 0)
+
     def clear(self) -> None:
         with self._lock:
             for t in ("receipts", "fills", "ledger", "probes"):

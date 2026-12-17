@@ -44,6 +44,11 @@ def default_profiles() -> dict[str, StrategyProfile]:
 _receipt_ids = itertools.count(1)
 
 
+def sync_receipt_counter(min_next_id: int) -> None:
+    global _receipt_ids
+    _receipt_ids = itertools.count(max(1, int(min_next_id)))
+
+
 @dataclass
 class Receipt:
     id: int

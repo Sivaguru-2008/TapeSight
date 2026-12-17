@@ -39,6 +39,8 @@ export default function OrderTicketCard({
     setEdgeBps(tick.edge_bps);
   }, [tick.active_archetype, tick.edge_bps]);
 
+  const tickBucket = Math.floor(tick.market.tick / 10);
+
   useEffect(() => {
     let alive = true;
     const body = {
@@ -60,12 +62,12 @@ export default function OrderTicketCard({
           onPreviewChange?.(p);
         })
         .catch(() => undefined);
-    }, 90);
+    }, 120);
     return () => {
       alive = false;
       window.clearTimeout(timer);
     };
-  }, [symbol, side, qty, intent, archetype, edgeBps, webhookId, botPos, tick.market.tick]);
+  }, [symbol, side, qty, intent, archetype, edgeBps, webhookId, botPos, tickBucket]);
 
   const submitOrder = async () => {
     setBusy(true);

@@ -310,6 +310,9 @@ async def ledger():
 async def ledger_reset():
     from .execution.ledger import ExecutionLedger
     engine.router.ledger = ExecutionLedger(settings.f_taker, engine.store)
+    engine.router.receipts.clear()
+    engine.router.orders.clear()
+    engine.router.safety.exchange_positions.clear()
     engine.store.clear()
     return {"ok": True}
 

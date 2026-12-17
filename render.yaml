@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: tapesight-delta
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    envVars:
+      - key: TAPESIGHT_SOURCE
+        value: auto
+      - key: DELTA_REGION
+        value: india
+      - key: TAPESIGHT_MODE
+        value: paper
+      - key: TAPESIGHT_FEES
+        value: india_gst

@@ -79,8 +79,10 @@ export default function TabSetupWizard({ tick, onReceipt }: { tick: TickPayload 
     loadDeltaStatus(false);
   }, []);
 
-  const host = `${window.location.protocol}//${window.location.hostname}:8000`;
-  const url = `${host}/api/webhook`;
+  const origin = window.location.port === "5173"
+    ? `${window.location.protocol}//${window.location.hostname}:8000`
+    : window.location.origin;
+  const url = `${origin}/api/webhook`;
   const activeSym = tick?.active_symbol ?? "BTCUSD";
   const pine = JSON.stringify(
     {

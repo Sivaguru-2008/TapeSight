@@ -166,3 +166,13 @@ Run the full verification suite:
 cd backend && python -m pytest tests -v    # 11 tests covering safety invariants, math, latency & benchmarks
 cd frontend && npm run build              # TypeScript check + Vite production bundle
 ```
+
+---
+
+## Public Cloud Deployment (24/7 URL)
+
+The repository includes [Dockerfile](Dockerfile) and [render.yaml](render.yaml) configured to serve both the UI and API/WebSocket on a single port (`$PORT`, default `8000`):
+
+- **Render (Free Web Service):** Connect `https://github.com/Sivaguru-2008/TapeSight` in Render → *New Blueprint* (uses `render.yaml`) or *New Web Service (Docker)*. Health check: `/api/health`.
+- **Docker:** `docker build -t tapesight . && docker run -p 8000:8000 tapesight`
+

@@ -1,5 +1,8 @@
 # TapeSight — Smart Execution & Market-Regime Controller for Delta Exchange
 
+**Live Web App:** **https://tapesight-delta-production.up.railway.app**  
+**Code Repository:** **https://github.com/Sivaguru-2008/TapeSight**
+
 **TapeSight** sits between your automated trading bot (TradingView webhooks or Python scripts) and **Delta Exchange**.  
 It never generates trade signals—instead, it reads the live Level-2 order book in real time and decides **how** each order should execute (or when a risky entry should be paused) in **under 1 ms on CPU** (`p99 ≈ 0.3 ms`).
 
@@ -171,8 +174,10 @@ cd frontend && npm run build              # TypeScript check + Vite production b
 
 ## Public Cloud Deployment (24/7 URL)
 
-The repository includes [Dockerfile](Dockerfile) and [render.yaml](render.yaml) configured to serve both the UI and API/WebSocket on a single port (`$PORT`, default `8000`):
+The live instance runs on Railway at **https://tapesight-delta-production.up.railway.app** and auto-deploys from `main`.  
+The repository also includes [Dockerfile](Dockerfile) and [render.yaml](render.yaml) configured to serve both the UI and API/WebSocket on a single port (`$PORT`, default `8000`):
 
+- **Railway:** Connect `https://github.com/Sivaguru-2008/TapeSight` (`main` branch); health check `/api/health`.
 - **Render (Free Web Service):** Connect `https://github.com/Sivaguru-2008/TapeSight` in Render → *New Blueprint* (uses `render.yaml`) or *New Web Service (Docker)*. Health check: `/api/health`.
 - **Docker:** `docker build -t tapesight . && docker run -p 8000:8000 tapesight`
 

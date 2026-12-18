@@ -76,3 +76,12 @@ def test_ofi_sign_and_vpin_range():
     for _ in range(50):
         v.add_trade(3, "sell")
     assert abs(v.value - 1.0) < 1e-9
+
+
+def test_replay_engine_stays_bounded_under_long_breakout():
+    from app.delta.replay_engine import ReplayEngine
+    eng = ReplayEngine(seed=1, with_options=False)
+    eng.set_scenario("MOMENTUM_BREAKOUT_SURGE")
+    for _ in range(12000):
+        eng.step()
+    assert 0.5 * eng.start_price <= eng.mid <= 2.0 * eng.start_price

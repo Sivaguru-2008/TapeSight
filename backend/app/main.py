@@ -46,7 +46,17 @@ class Hub:
 store = Store(settings.db_path)
 engine = TapeSightEngine(settings, store)
 ws_hub = Hub()
-state = {"benchmarks": {}, "ws_client": None, "live_status": "OFFLINE", "started": time.time(), "heartbeat": None}
+state = {
+    "benchmarks": {},
+    "ws_client": None,
+    "live_status": "OFFLINE",
+    "started": time.time(),
+    "heartbeat": None,
+    "auto_live": settings.source in ("auto", "live"),
+    "manual_replay": settings.source == "replay",
+    "replay_revert_wall_at": None,
+    "idle_since": None,
+}
 
 
 def tick_payload() -> dict:
@@ -86,16 +96,30 @@ def tick_payload() -> dict:
 
 async def replay_loop() -> None:
     period = 1.0 / settings.replay_hz
-    n = 0
     while True:
         t0 = time.monotonic()
+        # Automatically return to live Delta WS after demo scenarios go idle or all viewers leave
+        if state["auto_live"] and not state["manual_replay"] and not engine.live and state["live_status"] == "LIVE":
+            if len(ws_hub.clients) == 0:
+                if state["idle_since"] is None:
+                    state["idle_since"] = t0
+                elif t0 - state["idle_since"] >= 15.0:
+                    engine.use_live()
+                    state["idle_since"] = None
+                    state["replay_revert_wall_at"] = None
+            else:
+                state["idle_since"] = None
+                if state["replay_revert_wall_at"] is not None and t0 >= state["replay_revert_wall_at"]:
+                    engine.use_live()
+                    state["replay_revert_wall_at"] = None
+        else:
+            state["idle_since"] = None
+
         if not engine.live:
             engine.replay_step()
         # keep the age_ms clock honest during a stale-feed fault: no messages => age grows
-        n += 1
-        if n % 1 == 0:
-            await flush_events()
-            await ws_hub.broadcast({"type": "tick", "data": tick_payload()})
+        await flush_events()
+        await ws_hub.broadcast({"type": "tick", "data": tick_payload()})
         await asyncio.sleep(max(0.0, period - (time.monotonic() - t0)))
 
 
@@ -106,7 +130,7 @@ async def flush_events() -> None:
 
 def _on_live_status(s: str) -> None:
     state["live_status"] = s
-    if s == "LIVE" and settings.source in ("live", "auto"):
+    if s == "LIVE" and settings.source in ("live", "auto") and not state["manual_replay"] and state["replay_revert_wall_at"] is None:
         if not engine.live:
             engine.use_live()
     elif s == "OFFLINE" and engine.live:
@@ -168,9 +192,10 @@ async def wait_ticks(n: int, timeout: float = 10.0) -> None:
 async def ensure_replay() -> None:
     """Judge scenarios run on the deterministic replay tape. When switching away from the live
     feed, wait for fresh replay ticks so the feed-lag guard sees a current book."""
+    if not state["manual_replay"]:
+        state["replay_revert_wall_at"] = time.monotonic() + 180.0
     if engine.live:
         engine.use_replay()
-        settings.source = "replay"
         await wait_ticks(6)
 
 
@@ -236,11 +261,17 @@ async def put_config(p: ConfigPatch):
     if p.source:
         settings.source = p.source
         if p.source == "replay":
+            state["manual_replay"] = True
+            state["replay_revert_wall_at"] = None
             await ensure_replay()
-        elif state["live_status"] == "LIVE":
-            engine.use_live()
-        elif state.get("ws_client") is None:
-            asyncio.create_task(start_live())
+        else:
+            state["manual_replay"] = False
+            state["auto_live"] = True
+            state["replay_revert_wall_at"] = None
+            if state["live_status"] == "LIVE":
+                engine.use_live()
+            elif state.get("ws_client") is None:
+                asyncio.create_task(start_live())
     if p.profiles:
         for name, patch in p.profiles.items():
             prof = engine.profiles.get(name)
@@ -320,7 +351,8 @@ async def ledger_reset():
 @app.post("/api/demo/scenario")
 async def scenario(req: ScenarioRequest):
     await ensure_replay()
-    engine.replay.set_scenario(req.scenario)
+    revert_s = None if req.scenario == "CALM_LIQUID" else 60.0
+    engine.replay.set_scenario(req.scenario, revert_after_sec=revert_s)
     if req.scenario == "OPTIONS_SPREAD_BLOWOUT":
         engine.active_symbol = "BTC-95000-C"
         engine.active_archetype = "OPTIONS_INCOME"

@@ -50,6 +50,7 @@ class ReplayEngine:
         self.rng = np.random.default_rng(seed)
         self.seed = seed
         self.symbol = symbol
+        self.start_price = start_price
         self.mid = start_price
         self.fair = start_price
         self.dev = 0.0
@@ -173,7 +174,10 @@ class ReplayEngine:
         # fair value random walk + transient AR(1) microstructure deviation (bid-ask bounce)
         ret = drift + 0.6 * P.vol_bps_tick * self.rng.standard_normal()
         self.fair *= 1 + ret * 1e-4
+        # Guard against multi-hour exponential drift if a directional scenario stays active
+        self.fair = max(self.start_price * 0.55, min(self.start_price * 1.85, self.fair))
         self.dev = 0.75 * self.dev + 0.66 * max(1.0, P.vol_bps_tick) * 1.5 * self.rng.standard_normal()
+        self.dev = max(-300.0, min(300.0, self.dev))
         self.mid = self.fair * (1 + self.dev * 1e-4)
 
         spread = self.rng.uniform(*P.spread_bps)
